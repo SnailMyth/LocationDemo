@@ -10,10 +10,7 @@ import com.myth.myapplication.database.AppDatabase
 import com.myth.myapplication.location.TrackerManager
 import com.myth.myapplication.model.ConfigGroup
 import com.myth.myapplication.model.LocationPoint
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.DelicateCoroutinesApi
 
 class ConfigViewHolder(
     itemView: View,
@@ -35,7 +32,8 @@ class ConfigViewHolder(
 
         positionTxt.text = "定位点:"
 
-        configSummaryText.text = "配置: 时间: ${config.minTimeSeconds}, 距离: ${config.minDistanceMeter}"
+        configSummaryText.text =
+            "配置: 时间: ${config.minTimeSeconds}, 距离: ${config.minDistanceMeter}"
 
         // 更新会话信息
         updateSessionInfo(config.group)
@@ -44,61 +42,75 @@ class ConfigViewHolder(
         updateStatsInfo(config.group)
 
         switch.setOnCheckedChangeListener(null)
-        switch.isChecked = trackerManager?.isTracking(config.group)?:false  // 从TrackerManager获取实际状态
+        switch.isChecked =
+            trackerManager?.isTracking(config.group) ?: false  // 从TrackerManager获取实际状态
         switch.setOnCheckedChangeListener { _, isChecked ->
             onToggle(config.group, isChecked)
         }
     }
 
-    fun updateSession(){
-       mConfig?.let {
-           updateSessionInfo(it.group)
-       }
+    fun updateSession() {
+        mConfig?.let {
+            updateSessionInfo(it.group)
+        }
     }
 
-    fun update(){
-        switch.isChecked = trackerManager?.isTracking(mConfig?.group?:"")?:false  // 从TrackerManager获取实际状态
+    fun update() {
+        switch.isChecked =
+            trackerManager?.isTracking(mConfig?.group ?: "") ?: false  // 从TrackerManager获取实际状态
     }
 
     private fun updateSessionInfo(configId: String) {
         val sessionId = trackerManager?.getTrackerSessionId(configId)
-        sessionText.text = "session ID: "+sessionId?.take(8) ?: "-"  // 显示前8位
-        val tmp = trackerManager?.isTracking(configId)?:false
-        if(switch.isChecked != tmp){
+        sessionText.text = ("session ID: " + sessionId?.take(8))  // 显示前8位
+        val tmp = trackerManager?.isTracking(configId) ?: false
+        if (switch.isChecked != tmp) {
             switch.isChecked = tmp
         }
     }
 
+    fun updateNumbers(upload: Int) {
+        mConfig?.apply {
+            uploadNum = upload
+        }
+        updateStatusNum()
+    }
+
+    var totalCount = 0;
+
+
+    @OptIn(DelicateCoroutinesApi::class)
     @SuppressLint("SetTextI18n")
     private fun updateStatsInfo(configId: String) {
         // 在协程中更新统计数据
-        GlobalScope.launch(Dispatchers.IO) {
-            val currentSessionId = trackerManager?.getTrackerSessionId(configId)
-
-            if (currentSessionId != null) {
-                val totalCollected = database.locationPointDao().getTotalCountBySessionAndConfig(currentSessionId, configId)
-                val pendingCount = database.locationPointDao().getPendingCountBySessionAndConfig(currentSessionId, configId)
-                val uploadedCount = totalCollected - pendingCount
-                val isRunning = trackerManager.isTracking(configId)?:false
-                withContext(Dispatchers.Main) {
-                    statsText.text = "状态: ${if(isRunning) {
-                        "运行中"
-                    } else {
-                        "已停止"
-                    }}t:$totalCollected /p: $pendingCount /u: $uploadedCount"
-                }
-            } else {
-                withContext(Dispatchers.Main) {
-                    statsText.text = "状态:未开始 t:0 / p: 0 /u: 0"
-                }
-            }
+        val currentSessionId = trackerManager?.getTrackerSessionId(configId)
+        if (currentSessionId != null) {
+            updateStatusNum()
+        } else {
+            statsText.text = "状态:未开始 t:0 / p: 0 /u: 0"
         }
     }
+
+    @SuppressLint("SetTextI18n")
+    private fun updateStatusNum() {
+        statsText.text = "状态: ${
+            if (switch.isChecked) {
+                "运行中"
+            } else {
+                "已停止"
+            }
+        }t:$totalCount /u: ${mConfig?.uploadNum}"
+    }
+
 
     // 添加更新方法供外部调用
     @SuppressLint("SetTextI18n")
     fun updateSessionAndStats(configId: String, locationPoint: LocationPoint?) {
-        positionTxt.text ="定位点:${locationPoint?.latitude?.toString() + "," + locationPoint?.longitude?.toString()}"
+        positionTxt.text =
+            "定位点:${locationPoint?.latitude?.toString() + "," + locationPoint?.longitude?.toString()}"
+        if (locationPoint != null) {
+            totalCount += 1
+        }
         updateSessionInfo(configId)
         updateStatsInfo(configId)
     }

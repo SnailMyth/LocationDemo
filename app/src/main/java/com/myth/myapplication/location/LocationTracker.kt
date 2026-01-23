@@ -1,6 +1,6 @@
 package com.myth.myapplication.location
 
-// location/LocationTracker.kt
+
 
 import android.Manifest
 import android.content.Context
@@ -10,6 +10,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import com.google.gson.Gson
@@ -19,20 +20,22 @@ import com.myth.myapplication.model.ConfigGroup
 import com.myth.myapplication.model.LocationPoint
 import com.myth.myapplication.utils.DeviceInfoUtils
 import com.myth.myapplication.utils.LogUtils
+import com.myth.myapplication.utils.UploadConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.greenrobot.eventbus.EventBus
 import java.lang.ref.WeakReference
 
-// location/LocationTracker.kt
+
 class LocationTracker(
     context: Context,
     private val config: ConfigGroup,
     private val coroutineScope: CoroutineScope,
-    private val syncEngine: SyncEngine
+    private val locationQueueManager: LocationQueueManager  // 使用队列管理器
 ) {
-
     // 使用 WeakReference 包装 Context
     private val contextRef = WeakReference(context.applicationContext)
 
@@ -45,6 +48,7 @@ class LocationTracker(
         val context = getContext() ?: throw IllegalStateException("Context is null")
         context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     }
+
     private var locationListener: LocationListener? = null
     private var currentSessionId: String? = null
 
@@ -88,8 +92,7 @@ class LocationTracker(
         }
     }
 
-
-    fun getProvider(str:String): String {
+    fun getProvider(str: String): String {
         return when (str.lowercase()) {
             "gps" -> LocationManager.GPS_PROVIDER
             "network" -> LocationManager.NETWORK_PROVIDER
@@ -138,42 +141,49 @@ class LocationTracker(
 
     private fun saveLocationPoint(location: Location, sessionId: String) {
         coroutineScope.launch(Dispatchers.IO) {
-            getContext()?.let { context ->
+            try {
+                getContext()?.let { context ->
+                    val currentIndex = synchronized(UploadConstants) {
+                        UploadConstants.locationIndex++
+                    }
 
-                val locationPoint = LocationPoint(
-                    sessionId = sessionId,
-                    configId = config.group,
-                    latitude = location.latitude,
-                    longitude = location.longitude,
-                    altitude = location.altitude,
-                    bearingDegrees = location.bearing.toDouble(),
-                    speedMetersPerSecond = location.speed.toDouble(),
-                    horizontalAccuracyMeters = location.accuracy.toDouble(),
-                    verticalAccuracyMeters = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        location.verticalAccuracyMeters.toDouble()
-                    } else null,
-                    speedAccuracyMetersPerSecond = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        location.speedAccuracyMetersPerSecond.toDouble()
-                    } else null,
-                    bearingAccuracyDegrees = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        location.bearingAccuracyDegrees.toDouble()
-                    } else null,
-                    timestamp = location.time,
-                    provider = location.provider,
-                    elapsedRealtimeNs = location.elapsedRealtimeNanos,
-                    extras = Gson().toJson(mapOf("satellites" to (location.extras?.getInt("satellites", 0) ?: 0))),
-                    isUploaded = 0
-                )
+                    LogUtils.i("Successfully save config${config.group},sessionId:$sessionId,time:${location.time},p:${location.provider},index:$currentIndex")
 
-                AppDatabase.Companion.getDatabase(context).locationPointDao().insert(locationPoint)
+                    val locationPoint = LocationPoint(
+                        sessionId = sessionId,
+                        configId = config.group,
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        altitude = location.altitude,
+                        bearingDegrees = location.bearing.toDouble(),
+                        speedMetersPerSecond = location.speed.toDouble(),
+                        horizontalAccuracyMeters = location.accuracy.toDouble(),
+                        verticalAccuracyMeters = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            location.verticalAccuracyMeters.toDouble()
+                        } else null,
+                        speedAccuracyMetersPerSecond = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            location.speedAccuracyMetersPerSecond.toDouble()
+                        } else null,
+                        bearingAccuracyDegrees = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            location.bearingAccuracyDegrees.toDouble()
+                        } else null,
+                        timestamp = location.time,
+                        provider = location.provider,
+                        elapsedRealtimeNs = location.elapsedRealtimeNanos,
+                        extras = Gson().toJson(mapOf("satellites" to (location.extras?.getInt("satellites", 0) ?: 0))),
+                        uploadStatus = 0,
+                        index = currentIndex
+                    )
 
-                // 发送位置点事件
-                EventBus.getDefault().post(LocationPointEvent(locationPoint))
+                    // 入队列，由队列管理器处理存储和上传
+                    locationQueueManager.enqueueLocation(locationPoint)
 
-                // 检查是否达到批量上传条件
-                syncEngine.checkAndTriggerBatchSync()
+                    // 发送位置点事件
+                    EventBus.getDefault().post(LocationPointEvent(locationPoint))
+                }
+            } catch (e: Exception) {
+                LogUtils.e("Error saving location point", e)
             }
-
         }
     }
 
@@ -185,3 +195,4 @@ class LocationTracker(
         return currentSessionId
     }
 }
+

@@ -12,20 +12,21 @@ import java.lang.ref.WeakReference
 class TrackerManager private constructor(
     context: Context,
     private val coroutineScope: CoroutineScope,
+    private val database: AppDatabase,  // 保留数据库参数用于 SyncEngine 构造
     private val syncEngine: SyncEngine
-){
-
+) {
     // 使用 WeakReference 包装 Context
     private val contextRef = WeakReference(context.applicationContext)
 
+    // 创建队列管理器，传递 Context 而不是数据库
+    private val locationQueueManager = LocationQueueManager(context, syncEngine)
 
     private val trackers = mutableMapOf<String, LocationTracker>()
 
     // 提供安全的 Context 访问方法
-     fun getContext(): Context? {
+    fun getContext(): Context? {
         return contextRef.get()
     }
-
 
     companion object {
         @Volatile
@@ -41,6 +42,7 @@ class TrackerManager private constructor(
                 val instance = TrackerManager(
                     context.applicationContext,  // 使用 ApplicationContext
                     coroutineScope,
+                    database,
                     syncEngine
                 )
                 INSTANCE = instance
@@ -59,7 +61,6 @@ class TrackerManager private constructor(
         initializeDefaultTrackers()
     }
 
-
     private fun initializeDefaultTrackers() {
         getContext()?.let { context ->
             val defaultConfigs = PreferencesManager(context).getDefaultConfigs()
@@ -71,7 +72,7 @@ class TrackerManager private constructor(
 
     fun addConfig(config: ConfigGroup) {
         getContext()?.let { context ->
-            val tracker = LocationTracker(context, config, coroutineScope,syncEngine)
+            val tracker = LocationTracker(context, config, coroutineScope, locationQueueManager)
             trackers[config.group] = tracker
         }
     }
@@ -122,6 +123,7 @@ class TrackerManager private constructor(
     }
 
     fun cleanup() {
+        locationQueueManager.shutdown()  // 关闭队列管理器
         stopAllTrackers()
         trackers.clear()
         INSTANCE = null

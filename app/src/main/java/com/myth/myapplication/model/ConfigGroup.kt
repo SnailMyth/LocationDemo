@@ -12,4 +12,6 @@ data class ConfigGroup(
     val provider: List<String> = emptyList(),
     @Transient
     var lastPosition: LocationPoint? = null,
+    @Transient
+    var uploadNum: Int = 0,
 )

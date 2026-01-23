@@ -11,7 +11,8 @@ import com.myth.myapplication.model.LocationPoint
 import com.myth.myapplication.model.StatusInfo
 
 
-class ConfigAdapter(     // 添加数据库参数
+class ConfigAdapter(
+    // 添加数据库参数
     private val onToggle: (String, Boolean) -> Unit,
     private val onStartAll: () -> Unit,
     private val onStopAll: () -> Unit,
@@ -30,6 +31,7 @@ class ConfigAdapter(     // 添加数据库参数
         const val PAYLOAD_STATUS = 2
         const val PAYLOAD_GROUP_STATUS = 3
         const val PAYLOAD_GROUP_INFO = 4
+        const val PAYLOAD_UPLOADED_NUM = 5
     }
 
     private var configs = listOf<ConfigGroup>()
@@ -52,6 +54,15 @@ class ConfigAdapter(     // 添加数据库参数
     fun updateStatus(status: StatusInfo) {
         statusInfo = status
         notifyItemChanged(0, PAYLOAD_STATUS) // 更新状态部分
+    }
+
+    fun updateConfigNum(configId: String, num: Int,) {
+        val position = configs.indexOfFirst { it.group == configId }
+        if (position != -1) {
+            configs[position].uploadNum += num;
+
+            notifyItemChanged(position + 1, PAYLOAD_UPLOADED_NUM) // +1 因为状态项占了第一个位置
+        }
     }
 
     fun updateTrackStatus() {
@@ -114,6 +125,7 @@ class ConfigAdapter(     // 添加数据库参数
         payloads: List<Any?>
     ) {
         if (payloads.isNotEmpty()) {
+
             payloads.forEach {
                 when (it) {
                     PAYLOAD_LOCATION -> {
@@ -134,6 +146,10 @@ class ConfigAdapter(     // 添加数据库参数
 
                     PAYLOAD_GROUP_INFO -> {
                         (holder as ConfigViewHolder).updateSession()
+                    }
+                    PAYLOAD_UPLOADED_NUM -> {
+                        val config = configs[position - 1] // 减1因为status占了一个位置
+                        (holder as ConfigViewHolder).updateNumbers(config.uploadNum)
                     }
                 }
             }

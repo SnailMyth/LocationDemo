@@ -64,7 +64,7 @@ class DashboardActivity : AppCompatActivity(), GpsStatusMonitor.GpsStatusCallbac
     private lateinit var networkManager: NetworkManager
 
     private lateinit var gpsMonitor: GpsStatusMonitor
-
+    var uploadedCount = 0;
     private val coroutineScope = MainScope()
     private val database by lazy { AppDatabase.Companion.getDatabase(this) }
 
@@ -430,11 +430,18 @@ class DashboardActivity : AppCompatActivity(), GpsStatusMonitor.GpsStatusCallbac
         updateStatus()
     }
 
-    private fun updateStatus() {
+    private fun updateStatus(int: Int? = null) {
         coroutineScope.launch {
             val status = getStatusInfo()
             adapter.updateStatus(status)
         }
+    }
+
+    /**
+     *  type 0.pending,1.uploaded
+     */
+    private fun updateGroupNum(group:String,num:Int){
+        adapter.updateConfigNum(group,num)
     }
 
 
@@ -453,10 +460,6 @@ class DashboardActivity : AppCompatActivity(), GpsStatusMonitor.GpsStatusCallbac
 
         // 获取总收集点数（可根据需要调整统计范围）
         val totalCollected = database.locationPointDao().getPendingCount() // 或者从数据库获取总数
-
-        // 获取已上传数量
-        val uploadedCount = database.locationPointDao().getUploadedCount()
-
 
        val info =  DeviceInfoUtils.getDeviceInfo( this)
         return StatusInfo(
@@ -581,7 +584,9 @@ class DashboardActivity : AppCompatActivity(), GpsStatusMonitor.GpsStatusCallbac
     // 订阅上传成功事件
     @Subscribe(threadMode = ThreadMode.MAIN)
     fun onUploadSuccess(event: UploadSuccessEvent) {
+        uploadedCount += event.count
         updateStatus()
+        updateGroupNum(event.configId,event.count,)
     }
 
     // 订阅上传失败事件
